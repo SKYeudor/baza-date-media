@@ -111,6 +111,33 @@
             `;
         },
 
+        renderCard(item, originalIndex, admin) {
+            const badgesHTML = `
+                <span class="text-[10px] bg-blue-900/50 text-blue-300 px-2 py-0.5 rounded border border-blue-800 font-semibold">${escapeHtml(item.suport_fizic || "Tipărite pe hârtie")}</span>
+                ${item.gen_tematic ? `<span class="text-[10px] bg-gray-800 text-gray-200 px-2 py-0.5 rounded font-semibold">${escapeHtml(item.gen_tematic)}</span>` : ""}
+                ${item.an ? `<span class="text-[10px] bg-gray-800 text-gray-300 px-2 py-0.5 rounded font-mono">${escapeHtml(item.an)}</span>` : ""}
+            `;
+
+            const metaHTML = `
+                ${item.editura ? `<p class="truncate"><span class="text-gray-500">Editura:</span> ${escapeHtml(item.editura)}</p>` : ""}
+                ${item.nr_pagini ? `<p class="truncate"><span class="text-gray-500">Pagini:</span> ${escapeHtml(item.nr_pagini)}</p>` : ""}
+            `;
+
+            const footerHTML = `<span class="font-mono text-[10px] text-blue-400 font-bold">${escapeHtml(item.cod || "")}</span>`;
+
+            return buildMediaCardHTML({
+                originalIndex,
+                admin,
+                isSquare: false,
+                imgUrl: item.url_img,
+                title: item.titlu,
+                subtitle: item.autor || "",
+                badgesHTML,
+                metaHTML,
+                footerHTML
+            });
+        },
+
         generateFormFieldsHTML(container) {
             const genDatalistOptions = getCartiGenresList()
                 .map(g => `<option value="${escapeHtml(g)}"></option>`)

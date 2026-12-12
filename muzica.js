@@ -111,6 +111,33 @@
             `;
         },
 
+        renderCard(item, originalIndex, admin) {
+            const badgesHTML = `
+                <span class="text-[10px] bg-blue-900/50 text-blue-300 px-2 py-0.5 rounded border border-blue-800 font-semibold">${escapeHtml(item.forma_editare || "Album")}</span>
+                <span class="text-[10px] bg-gray-800 text-gray-200 px-2 py-0.5 rounded font-semibold">${escapeHtml(item.tip_suport || "CD")}</span>
+                ${item.an ? `<span class="text-[10px] bg-gray-800 text-gray-300 px-2 py-0.5 rounded font-mono">${escapeHtml(item.an)}</span>` : ""}
+            `;
+
+            const metaHTML = `
+                ${item.gen ? `<p class="truncate"><span class="text-gray-500">Gen:</span> ${escapeHtml(item.gen)}</p>` : ""}
+                ${item.tip_inregistrare ? `<p class="truncate"><span class="text-gray-500">Înregistrare:</span> ${escapeHtml(item.tip_inregistrare)}</p>` : ""}
+            `;
+
+            const footerHTML = `<span class="font-mono text-[10px] text-blue-400 font-bold">${escapeHtml(item.cod || "")}</span>`;
+
+            return buildMediaCardHTML({
+                originalIndex,
+                admin,
+                isSquare: true,
+                imgUrl: item.url_img,
+                title: item.titlu,
+                subtitle: item.autor || "",
+                badgesHTML,
+                metaHTML,
+                footerHTML
+            });
+        },
+
         generateFormFieldsHTML(container) {
             container.innerHTML = `
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">

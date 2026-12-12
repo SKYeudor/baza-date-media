@@ -123,6 +123,42 @@
             `;
         },
 
+        renderCard(item, originalIndex, admin) {
+            const statusTone =
+                item.status === "Vizionat" ? "bg-green-900/60 text-green-300 border-green-700" :
+                item.status === "In asteptare" ? "bg-amber-900/60 text-amber-300 border-amber-700" :
+                "bg-blue-900/60 text-blue-300 border-blue-700";
+
+            const badgesHTML = `
+                <span class="text-[10px] bg-gray-800 text-gray-200 px-2 py-0.5 rounded font-semibold">${escapeHtml(item.tip || "Film")}</span>
+                <span class="text-[10px] px-2 py-0.5 rounded border font-semibold ${statusTone}">${escapeHtml(item.status || "-")}</span>
+                ${item.an ? `<span class="text-[10px] bg-gray-800 text-gray-300 px-2 py-0.5 rounded font-mono">${escapeHtml(item.an)}</span>` : ""}
+            `;
+
+            const metaHTML = `
+                ${item.gen ? `<p class="truncate"><span class="text-gray-500">Gen:</span> ${escapeHtml(item.gen)}</p>` : ""}
+                ${item.regizor ? `<p class="truncate"><span class="text-gray-500">Regizor:</span> ${escapeHtml(item.regizor)}</p>` : ""}
+                ${item.durata ? `<p class="truncate"><span class="text-gray-500">Durată:</span> ${escapeHtml(item.durata)}</p>` : ""}
+            `;
+
+            const footerHTML = `
+                ${renderLinkButton(item.imdb, "fa-brands fa-imdb", "IMDB")}
+                ${renderLinkButton(item.cinemagia, "fa-solid fa-film", "CineMagia")}
+            `;
+
+            return buildMediaCardHTML({
+                originalIndex,
+                admin,
+                isSquare: false,
+                imgUrl: item.url_img,
+                title: item.titlu,
+                subtitle: item.actori || "",
+                badgesHTML,
+                metaHTML,
+                footerHTML
+            });
+        },
+
         generateFormFieldsHTML(container) {
             container.innerHTML = `
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">

@@ -59,13 +59,23 @@
         </section>
 
         <section class="bg-gray-800 rounded-2xl border border-gray-700 p-5 shadow-xl flex flex-col">
-            <div class="flex items-center justify-between mb-4">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h2 class="text-md font-bold tracking-wide text-gray-300 uppercase flex items-center gap-2">
                     <i class="fa-solid fa-list-ul text-blue-500 text-sm"></i> Rezultate
                 </h2>
-                <span id="item-count" class="text-xs bg-gray-700 text-gray-300 px-2.5 py-1 rounded-md font-mono font-bold">0 elemente identificate</span>
+                <div class="flex items-center gap-2 ml-auto">
+                    <div class="inline-flex rounded-lg bg-gray-900 p-1 border border-gray-700" role="group" aria-label="Mod afișare">
+                        <button type="button" id="view-btn-table" onclick="setViewMode('table')" class="px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5">
+                            <i class="fa-solid fa-table"></i> Tabel
+                        </button>
+                        <button type="button" id="view-btn-cards" onclick="setViewMode('cards')" class="px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5">
+                            <i class="fa-solid fa-grip"></i> Carduri
+                        </button>
+                    </div>
+                    <span id="item-count" class="text-xs bg-gray-700 text-gray-300 px-2.5 py-1.5 rounded-md font-mono font-bold">0 elemente identificate</span>
+                </div>
             </div>
-            <div class="overflow-x-auto rounded-xl border border-gray-700">
+            <div id="table-container" class="overflow-x-auto rounded-xl border border-gray-700">
                 <table class="w-full text-left border-collapse">
                     <thead>
                         <tr id="table-header-row" class="bg-gray-750 border-b border-gray-700 text-gray-300 text-xs font-bold uppercase tracking-wider"></tr>
@@ -73,6 +83,7 @@
                     <tbody id="data-tbody" class="text-sm divide-y divide-gray-700/60 text-gray-300"></tbody>
                 </table>
             </div>
+            <div id="cards-container" class="hidden grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
         </section>
     </main>
 

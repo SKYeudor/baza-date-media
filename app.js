@@ -13,6 +13,7 @@ let activeFilters = {};
 let currentSortKey = "titlu";
 let currentSortOrder = "asc";
 let currentDetailsIndex = null;
+let currentViewMode = "table";
 let database = { filme: [], muzica: [], carti: [] };
 
 /* --- Utilitare generale --- */
@@ -246,12 +247,96 @@ function resetCriteria() {
     renderTable();
 }
 
+function getInitialViewMode() {
+    try {
+        const saved = localStorage.getItem("medraf_view_mode");
+        if (saved === "table" || saved === "cards") return saved;
+    } catch (_) {}
+    return window.innerWidth < 640 ? "cards" : "table";
+}
+
+function updateViewModeUI() {
+    const tableBtn = document.getElementById("view-btn-table");
+    const cardsBtn = document.getElementById("view-btn-cards");
+    const tableContainer = document.getElementById("table-container");
+    const cardsContainer = document.getElementById("cards-container");
+    if (!tableBtn || !cardsBtn || !tableContainer || !cardsContainer) return;
+
+    const activeCls = "px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5 bg-blue-600 text-white shadow";
+    const idleCls = "px-3 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5 text-gray-400 hover:text-white";
+
+    if (currentViewMode === "cards") {
+        cardsBtn.className = activeCls;
+        tableBtn.className = idleCls;
+        tableContainer.classList.add("hidden");
+        cardsContainer.classList.remove("hidden");
+        cardsContainer.classList.add("grid");
+    } else {
+        tableBtn.className = activeCls;
+        cardsBtn.className = idleCls;
+        tableContainer.classList.remove("hidden");
+        cardsContainer.classList.add("hidden");
+        cardsContainer.classList.remove("grid");
+    }
+}
+
+function setViewMode(mode, persist = true) {
+    currentViewMode = mode === "cards" ? "cards" : "table";
+    if (persist) {
+        try {
+            localStorage.setItem("medraf_view_mode", currentViewMode);
+        } catch (_) {}
+    }
+    updateViewModeUI();
+    renderTable();
+}
+
+function buildMediaCardHTML({ originalIndex, admin, isSquare, imgUrl, title, subtitle, badgesHTML, metaHTML, footerHTML = "" }) {
+    const frameClass = isSquare ? "w-24 h-24 sm:w-28 sm:h-28" : "w-24 h-36";
+    const editBtn = admin ? `
+        <button type="button" onclick="openModal('edit', ${originalIndex})" class="px-2.5 py-1 bg-gray-700 hover:bg-gray-600 text-blue-400 hover:text-blue-300 text-xs font-bold rounded-lg transition cursor-pointer" title="Modifică">
+            <i class="fa-solid fa-pen-to-square"></i>
+        </button>
+    ` : "";
+
+    return `
+        <article class="bg-gray-900/70 border border-gray-700/80 hover:border-blue-500/50 rounded-2xl p-4 flex flex-col justify-between gap-3 shadow-md transition">
+            <div class="flex gap-4 items-start">
+                <button type="button" onclick="showDetails(${originalIndex})" class="${frameClass} shrink-0 bg-gray-900 border border-gray-700 rounded-xl overflow-hidden flex items-center justify-center relative cursor-pointer group" title="Vezi detalii">
+                    <i class="card-img-placeholder fa-regular fa-image text-2xl text-gray-600 group-hover:text-blue-400 transition"></i>
+                    <img class="card-img hidden w-full h-full object-cover" data-img-url="${escapeHtml(imgUrl || "")}" src="" alt="${escapeHtml(title)}">
+                </button>
+                <div class="flex-1 min-w-0 space-y-1.5">
+                    <button type="button" onclick="showDetails(${originalIndex})" class="text-left text-sm sm:text-base font-bold text-white hover:text-blue-400 transition leading-snug line-clamp-2 cursor-pointer">
+                        ${escapeHtml(title || "-")}
+                    </button>
+                    ${subtitle ? `<p class="text-xs text-gray-300 font-medium truncate">${escapeHtml(subtitle)}</p>` : ""}
+                    ${badgesHTML ? `<div class="flex flex-wrap items-center gap-1.5 pt-0.5">${badgesHTML}</div>` : ""}
+                    ${metaHTML ? `<div class="text-xs text-gray-400 space-y-0.5 pt-1">${metaHTML}</div>` : ""}
+                </div>
+            </div>
+            <div class="border-t border-gray-800 pt-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5">${footerHTML}</div>
+                <div class="flex items-center gap-1.5 ml-auto">
+                    <button type="button" onclick="showDetails(${originalIndex})" class="px-3 py-1 bg-slate-700 hover:bg-slate-600 border border-slate-600 text-white text-xs font-bold rounded-lg transition cursor-pointer">
+                        <i class="fa-solid fa-eye mr-1"></i> Vezi
+                    </button>
+                    ${editBtn}
+                </div>
+            </div>
+        </article>
+    `;
+}
+
 function renderTable() {
     const tbody = document.getElementById("data-tbody");
+    const cardsContainer = document.getElementById("cards-container");
     const handler = getCategoryHandler();
-    if (!tbody || !handler) return;
+    if (!tbody || !cardsContainer || !handler) return;
 
     tbody.innerHTML = "";
+    cardsContainer.innerHTML = "";
+
     const list = [...(database[currentCategory] || [])];
     const filteredList = list.filter(item => handler.matchesFilter(item, activeFilters));
 
@@ -270,13 +355,46 @@ function renderTable() {
             : valB.localeCompare(valA, "ro", { sensitivity: "base" });
     });
 
-    filteredList.forEach(item => {
-        const originalIndex = database[currentCategory].findIndex(x => x.cod === item.cod);
-        const tr = document.createElement("tr");
-        tr.className = "hover:bg-gray-750/40 transition border-b border-gray-700/40 align-middle";
-        tr.innerHTML = handler.renderRow(item, originalIndex, isAdmin);
-        tbody.appendChild(tr);
-    });
+    if (filteredList.length === 0) {
+        if (currentViewMode === "cards") {
+            cardsContainer.innerHTML = `
+                <div class="col-span-full text-center py-8 text-sm text-gray-400 bg-gray-900/40 rounded-xl border border-gray-700/60">
+                    Nu există elemente care să corespundă criteriilor selectate.
+                </div>
+            `;
+        } else {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="12" class="p-6 text-center text-sm text-gray-400">
+                        Nu există elemente care să corespundă criteriilor selectate.
+                    </td>
+                </tr>
+            `;
+        }
+    } else if (currentViewMode === "cards" && handler.renderCard) {
+        filteredList.forEach(item => {
+            const originalIndex = database[currentCategory].findIndex(x => x.cod === item.cod);
+            const wrapper = document.createElement("div");
+            wrapper.innerHTML = handler.renderCard(item, originalIndex, isAdmin).trim();
+            const cardEl = wrapper.firstElementChild;
+            if (!cardEl) return;
+
+            const imgEl = cardEl.querySelector(".card-img");
+            const placeholderEl = cardEl.querySelector(".card-img-placeholder");
+            const imgUrl = imgEl ? imgEl.getAttribute("data-img-url") : "";
+            if (imgEl) applyImageLoader(imgEl, [placeholderEl], imgUrl);
+
+            cardsContainer.appendChild(cardEl);
+        });
+    } else {
+        filteredList.forEach(item => {
+            const originalIndex = database[currentCategory].findIndex(x => x.cod === item.cod);
+            const tr = document.createElement("tr");
+            tr.className = "hover:bg-gray-750/40 transition border-b border-gray-700/40 align-middle";
+            tr.innerHTML = handler.renderRow(item, originalIndex, isAdmin);
+            tbody.appendChild(tr);
+        });
+    }
 
     document.getElementById("item-count").textContent = `${filteredList.length} elemente identificate`;
 }
@@ -710,6 +828,7 @@ function resetFormFields(clearCod = false) {
 }
 
 async function initApp() {
+    setViewMode(getInitialViewMode(), false);
     await loadDatabase();
     resetFiltersObject();
     switchCategory("filme");
