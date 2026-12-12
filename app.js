@@ -1,68 +1,197 @@
 const ADMIN_PASSWORD = "bra$ov4";
-let isAdmin = false;
-let currentCategory = 'filme';
-let activeFilters = {};
+const SUPABASE_URL = "https://pkonooojzkngdyrvgvhp.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBrb25vb29qemtuZ2R5cnZndmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA1MzkxMTUsImV4cCI6MjEwNjExNTExNX0.vHPjzyuPEvmJ24Sx3tH7WRYkNyru559pGt3JgGymBL8";
+const STORAGE_BUCKET = "media-covers";
 
-let currentSortKey = 'titlu';
-let currentSortOrder = 'asc';
-
-let database = { filme: [], muzica: [], carti: [] };
-
-const SUPABASE_URL = 'https://pkonooojzkngdyrvgvhp.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBrb25vb29qemtuZ2R5cnZndmhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTA1MzkxMTUsImV4cCI6MjEwNjExNTExNX0.vHPjzyuPEvmJ24Sx3tH7WRYkNyru559pGt3JgGymBL8';
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-async function loadDatabase() {
-    const { data, error } = await sb.from('media_items').select('*');
-    if (error) {
-        alert("Eroare la încărcarea datelor din baza de date online.");
-        return;
+window.MEDRAF_CATEGORIES = window.MEDRAF_CATEGORIES || {};
+
+let isAdmin = false;
+let currentCategory = "filme";
+let activeFilters = {};
+let currentSortKey = "titlu";
+let currentSortOrder = "asc";
+let currentDetailsIndex = null;
+let database = { filme: [], muzica: [], carti: [] };
+
+/* --- Utilitare generale --- */
+
+function escapeHtml(value) {
+    if (value === null || value === undefined) return "";
+    return String(value)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function safeExternalUrl(url) {
+    if (!url) return null;
+    const trimmed = String(url).trim();
+    return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+}
+
+function cleanTextOrNull(val) {
+    if (val === null || val === undefined) return null;
+    const trimmed = String(val).trim();
+    return trimmed === "" || trimmed === "-" ? null : trimmed;
+}
+
+function cleanYearOrNull(val) {
+    const cleaned = cleanTextOrNull(val);
+    return cleaned ? cleaned.slice(0, 15) : null;
+}
+
+function cleanPositiveIntOrNull(val) {
+    const cleaned = cleanTextOrNull(val);
+    if (!cleaned) return null;
+    const match = cleaned.match(/\d+/);
+    if (!match) return null;
+    const num = parseInt(match[0], 10);
+    return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function normalizeForMatch(str) {
+    return String(str || "")
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "");
+}
+
+function matchOption(val, options, fallback) {
+    const norm = normalizeForMatch(val);
+    if (!norm || norm === "-") return fallback;
+    const exact = options.find(opt => normalizeForMatch(opt) === norm);
+    if (exact) return exact;
+    const partial = options.find(opt => normalizeForMatch(opt).includes(norm) || norm.includes(normalizeForMatch(opt)));
+    return partial || fallback;
+}
+
+function getUniqueSortedValues(list, field, numericDesc = false) {
+    const set = new Set();
+    (list || []).forEach(item => {
+        const val = cleanTextOrNull(item[field]);
+        if (val) set.add(val);
+    });
+    const arr = Array.from(set);
+    if (numericDesc) {
+        return arr.sort((a, b) => (parseInt(b, 10) || 0) - (parseInt(a, 10) || 0) || b.localeCompare(a, "ro"));
     }
-    database = { filme: [], muzica: [], carti: [] };
-    (data || []).forEach(row => {
-        if (database[row.categorie]) {
-            database[row.categorie].push(row.date);
+    return arr.sort((a, b) => a.localeCompare(b, "ro", { sensitivity: "base" }));
+}
+
+function generateNextCode(list, prefix) {
+    let maxNum = 0;
+    (list || []).forEach(item => {
+        if (item.cod && item.cod.startsWith(prefix)) {
+            const numPart = parseInt(item.cod.slice(prefix.length), 10);
+            if (!isNaN(numPart) && numPart > maxNum) maxNum = numPart;
         }
     });
+    return prefix + String(maxNum + 1).padStart(3, "0");
+}
+
+function buildSelectOptionsHTML(options, selected = "Toate", includeAll = true) {
+    let html = includeAll ? `<option value="Toate">Toate</option>` : "";
+    options.forEach(opt => {
+        const safe = escapeHtml(opt);
+        const sel = opt === selected ? " selected" : "";
+        html += `<option value="${safe}"${sel}>${safe}</option>`;
+    });
+    return html;
+}
+
+function getCategoryHandler(cat = currentCategory) {
+    return window.MEDRAF_CATEGORIES[cat] || null;
+}
+
+/* --- Operații Supabase pe cele 3 tabele dedicate --- */
+
+async function loadDatabase() {
+    const [resFilme, resMuzica, resCarti] = await Promise.all([
+        sb.from("filme").select("*").order("cod", { ascending: true }),
+        sb.from("muzica").select("*").order("cod", { ascending: true }),
+        sb.from("carti").select("*").order("cod", { ascending: true })
+    ]);
+
+    const firstError = resFilme.error || resMuzica.error || resCarti.error;
+    if (firstError) {
+        alert("Eroare la încărcarea datelor din Supabase: " + firstError.message);
+        return false;
+    }
+
+    database = {
+        filme: resFilme.data || [],
+        muzica: resMuzica.data || [],
+        carti: resCarti.data || []
+    };
+    return true;
 }
 
 async function persistItem(categorie, item) {
-    const { error } = await sb.from('media_items').upsert({ cod: item.cod, categorie: categorie, date: item });
-    if (error) alert("Eroare la salvarea datelor online.");
+    const { data, error } = await sb
+        .from(categorie)
+        .upsert(item, { onConflict: "cod" })
+        .select()
+        .single();
+
+    if (error) {
+        alert("Eroare la salvarea datelor în Supabase:\n" + error.message);
+        return { ok: false, error };
+    }
+    return { ok: true, data: data || item };
 }
 
-async function persistBatch(items) {
-    const { error } = await sb.from('media_items').upsert(items);
-    if (error) alert("Eroare la salvarea datelor online.");
+async function persistBatch(categorie, items) {
+    const { data, error } = await sb
+        .from(categorie)
+        .upsert(items, { onConflict: "cod" })
+        .select();
+
+    if (error) {
+        alert("Eroare la importul datelor în Supabase:\n" + error.message);
+        return { ok: false, error };
+    }
+    return { ok: true, data: data || items };
 }
 
-async function removeItem(cod) {
-    const { error } = await sb.from('media_items').delete().eq('cod', cod);
-    if (error) alert("Eroare la ștergerea datelor online.");
+async function removeItem(categorie, cod) {
+    const { error } = await sb
+        .from(categorie)
+        .delete()
+        .eq("cod", cod);
+
+    if (error) {
+        alert("Eroare la ștergerea din Supabase:\n" + error.message);
+        return { ok: false, error };
+    }
+    return { ok: true };
 }
+
+/* --- Navigare, Filtrare și Sortare --- */
 
 function resetFiltersObject() {
-    if (currentCategory === 'muzica' && window.resetMuzicaFiltersObject) {
-        window.resetMuzicaFiltersObject();
-        return;
-    }
-    activeFilters = { tip: "Toate", status: "Toate", an: "Toate", text1: "", text2: "" };
+    const handler = getCategoryHandler();
+    activeFilters = handler ? handler.defaultFilters() : {};
 }
 
 function switchCategory(cat) {
     currentCategory = cat;
+    const handler = getCategoryHandler(cat);
 
-    ['filme', 'muzica', 'carti'].forEach(c => {
+    ["filme", "muzica", "carti"].forEach(c => {
         const btn = document.getElementById(`btn-${c}`);
-        if (c === cat) {
-            btn.className = "px-5 py-2 rounded-lg text-sm font-bold uppercase transition whitespace-nowrap bg-blue-600 text-white shadow-md";
-        } else {
-            btn.className = "px-5 py-2 rounded-lg text-sm font-bold uppercase transition whitespace-nowrap bg-gray-750 text-gray-400 hover:bg-gray-700";
-        }
+        if (!btn) return;
+        btn.className = c === cat
+            ? "px-5 py-2 rounded-lg text-sm font-bold uppercase transition whitespace-nowrap bg-blue-600 text-white shadow-md cursor-pointer"
+            : "px-5 py-2 rounded-lg text-sm font-bold uppercase transition whitespace-nowrap bg-gray-750 text-gray-400 hover:bg-gray-700 cursor-pointer";
     });
 
-    currentSortKey = (cat === 'muzica') ? 'autor' : 'titlu';
-    currentSortOrder = 'asc';
+    currentSortKey = handler ? handler.defaultSortKey : "titlu";
+    currentSortOrder = "asc";
 
     resetFiltersObject();
     buildFiltersUI();
@@ -70,134 +199,33 @@ function switchCategory(cat) {
     renderTable();
 }
 
-function getUniqueYearsFromDB() {
-    const aniSet = new Set();
-    database.filme.forEach(f => {
-        if (f.an && f.an !== "-") {
-            aniSet.add(f.an.trim());
-        }
-    });
-    return Array.from(aniSet).sort((a, b) => b - a);
-}
-
 function buildFiltersUI() {
-    if (currentCategory === 'muzica' && window.buildMuzicaFiltersUI) {
-        window.buildMuzicaFiltersUI();
-        return;
-    }
-
-    const container = document.getElementById('filters-container');
-    container.innerHTML = '';
-
-    if (currentCategory === 'filme') {
-        const aniUnici = getUniqueYearsFromDB();
-        let anOptionsHtml = '<option value="Toate">Toate</option>';
-        aniUnici.forEach(an => { anOptionsHtml += `<option value="${an}">${an}</option>`; });
-
-        container.innerHTML = `
-            <div class="flex flex-col shrink-0 min-w-[130px]">
-                <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tip Conținut</label>
-                <select id="filter-tip" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                    <option value="Toate">Toate</option>
-                    <option value="Film">Film</option>
-                    <option value="Serial">Serial</option>
-                </select>
-            </div>
-            <div class="flex flex-col shrink-0 min-w-[140px]">
-                <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Status vizionare</label>
-                <select id="filter-status" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                    <option value="Toate">Toate</option>
-                    <option value="Vizionat">Vizionat</option>
-                    <option value="De vizionat">De vizionat</option>
-                    <option value="In asteptare">In asteptare</option>
-                </select>
-            </div>
-            <div class="flex flex-col shrink-0 min-w-[110px]">
-                <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">An lansare</label>
-                <select id="filter-an" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                    ${anOptionsHtml}
-                </select>
-            </div>
-            <div class="flex flex-col flex-1 min-w-[180px]">
-                <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Caută după Actor</label>
-                <input type="text" id="filter-text1" placeholder="Scrie actor..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
-            </div>
-            <div class="flex flex-col flex-1 min-w-[180px]">
-                <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Caută după Titlu</label>
-                <input type="text" id="filter-text2" placeholder="Scrie titlu..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
-            </div>
-        `;
-    } else {
-        container.innerHTML = `
-            <div class="flex flex-col shrink-0 min-w-[140px]">
-                <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tip Format</label>
-                <select id="filter-tip" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                    <option value="Toate">Toate</option>
-                    <option value="Tiparit">Tiparit</option>
-                    <option value="Electronic">Electronic</option>
-                </select>
-            </div>
-            <div class="flex flex-col flex-1 min-w-[200px]">
-                <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Caută după Autor/Artist</label>
-                <input type="text" id="filter-text1" placeholder="Scrie autor..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
-            </div>
-            <div class="flex flex-col flex-1 min-w-[200px]">
-                <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Caută după Titlu</label>
-                <input type="text" id="filter-text2" placeholder="Scrie titlu..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
-            </div>
-        `;
-    }
-
-    if (document.getElementById('filter-tip')) document.getElementById('filter-tip').value = activeFilters.tip || "Toate";
-    if (document.getElementById('filter-status')) document.getElementById('filter-status').value = activeFilters.status || "Toate";
-    if (document.getElementById('filter-an')) document.getElementById('filter-an').value = activeFilters.an || "Toate";
-    if (document.getElementById('filter-text1')) document.getElementById('filter-text1').value = activeFilters.text1 || "";
-    if (document.getElementById('filter-text2')) document.getElementById('filter-text2').value = activeFilters.text2 || "";
+    const container = document.getElementById("filters-container");
+    const handler = getCategoryHandler();
+    if (!container || !handler) return;
+    handler.buildFiltersUI(container, activeFilters);
 }
 
 function getSortIndicator(key) {
     if (currentSortKey !== key) return '<span class="text-gray-600 ml-1 text-[10px]">▲▼</span>';
-    return currentSortOrder === 'asc' ? '<span class="text-blue-400 ml-1">▲</span>' : '<span class="text-blue-400 ml-1">▼</span>';
+    return currentSortOrder === "asc"
+        ? '<span class="text-blue-400 ml-1">▲</span>'
+        : '<span class="text-blue-400 ml-1">▼</span>';
 }
 
 function buildTableHeaderUI() {
-    if (currentCategory === 'muzica' && window.buildMuzicaTableHeaderUI) {
-        window.buildMuzicaTableHeaderUI();
-        return;
-    }
-
-    const headerRow = document.getElementById('table-header-row');
-    let actionsHtml = isAdmin ? `<th class="p-3 text-center w-24">Acțiuni</th>` : '';
-
-    if (currentCategory === 'filme') {
-        headerRow.innerHTML = `
-            <th class="p-3 sortable" onclick="handleHeaderSort('titlu')">TITLUL ORIGINAL ${getSortIndicator('titlu')}</th>
-            <th class="p-3 sortable" onclick="handleHeaderSort('actori')">DISTRIBUȚIA (ACTORI) ${getSortIndicator('actori')}</th>
-            <th class="p-3 sortable" onclick="handleHeaderSort('regizor')">REGIZOR ${getSortIndicator('regizor')}</th>
-            <th class="p-3 sortable" onclick="handleHeaderSort('gen')">GEN ${getSortIndicator('gen')}</th>
-            <th class="p-3 sortable w-24" onclick="handleHeaderSort('durata')">DURATA ${getSortIndicator('durata')}</th>
-            <th class="p-3 text-center w-20">IMDB</th>
-            <th class="p-3 text-center w-24">CineMagia</th>
-            ${actionsHtml}
-        `;
-    } else {
-        headerRow.innerHTML = `
-            <th class="p-3 w-20">Cod</th>
-            <th class="p-3 sortable" onclick="handleHeaderSort('autor')">Autor/Artist ${getSortIndicator('autor')}</th>
-            <th class="p-3 sortable" onclick="handleHeaderSort('titlu')">Titlu ${getSortIndicator('titlu')}</th>
-            <th class="p-3 w-24">Tip</th>
-            <th class="p-3">Detalii / Domeniu</th>
-            ${actionsHtml}
-        `;
-    }
+    const headerRow = document.getElementById("table-header-row");
+    const handler = getCategoryHandler();
+    if (!headerRow || !handler) return;
+    handler.buildTableHeaderUI(headerRow, isAdmin);
 }
 
 function handleHeaderSort(key) {
     if (currentSortKey === key) {
-        currentSortOrder = currentSortOrder === 'asc' ? 'desc' : 'asc';
+        currentSortOrder = currentSortOrder === "asc" ? "desc" : "asc";
     } else {
         currentSortKey = key;
-        currentSortOrder = 'asc';
+        currentSortOrder = "asc";
     }
     buildTableHeaderUI();
     renderTable();
@@ -205,15 +233,10 @@ function handleHeaderSort(key) {
 
 function handleSearch(event) {
     event.preventDefault();
-    if (currentCategory === 'muzica' && window.handleMuzicaSearch) {
-        window.handleMuzicaSearch();
-        return;
+    const handler = getCategoryHandler();
+    if (handler && handler.readFilters) {
+        activeFilters = handler.readFilters();
     }
-    if (document.getElementById('filter-tip')) activeFilters.tip = document.getElementById('filter-tip').value;
-    if (document.getElementById('filter-status')) activeFilters.status = document.getElementById('filter-status').value;
-    if (document.getElementById('filter-an')) activeFilters.an = document.getElementById('filter-an').value;
-    if (document.getElementById('filter-text1')) activeFilters.text1 = document.getElementById('filter-text1').value.trim().toLowerCase();
-    if (document.getElementById('filter-text2')) activeFilters.text2 = document.getElementById('filter-text2').value.trim().toLowerCase();
     renderTable();
 }
 
@@ -224,252 +247,47 @@ function resetCriteria() {
 }
 
 function renderTable() {
-    if (currentCategory === 'muzica' && window.renderMuzicaTable) {
-        window.renderMuzicaTable();
-        return;
-    }
+    const tbody = document.getElementById("data-tbody");
+    const handler = getCategoryHandler();
+    if (!tbody || !handler) return;
 
-    const tbody = document.getElementById('data-tbody');
-    tbody.innerHTML = '';
-
-    let list = [...(database[currentCategory] || [])];
-
-    let filteredList = list.filter((item) => {
-        if (activeFilters.tip && activeFilters.tip !== "Toate" && item.tip !== activeFilters.tip) return false;
-        if (currentCategory === 'filme') {
-            if (activeFilters.status && activeFilters.status !== "Toate" && item.status !== activeFilters.status) return false;
-            if (activeFilters.an && activeFilters.an !== "Toate" && item.an !== activeFilters.an) return false;
-        }
-
-        if (activeFilters.text1) {
-            if (currentCategory === 'filme') {
-                const actori = item.actori ? item.actori.toLowerCase() : "";
-                if (!actori.includes(activeFilters.text1)) return false;
-            } else {
-                const autor = item.autor ? item.autor.toLowerCase() : "";
-                if (!autor.includes(activeFilters.text1)) return false;
-            }
-        }
-
-        if (activeFilters.text2) {
-            const titlu = item.titlu ? item.titlu.toLowerCase() : "";
-            if (!titlu.includes(activeFilters.text2)) return false;
-        }
-        return true;
-    });
+    tbody.innerHTML = "";
+    const list = [...(database[currentCategory] || [])];
+    const filteredList = list.filter(item => handler.matchesFilter(item, activeFilters));
 
     filteredList.sort((a, b) => {
-        let valA = a[currentSortKey] ? a[currentSortKey].toString().trim() : "";
-        let valB = b[currentSortKey] ? b[currentSortKey].toString().trim() : "";
+        const valA = a[currentSortKey] ? String(a[currentSortKey]).trim() : "";
+        const valB = b[currentSortKey] ? String(b[currentSortKey]).trim() : "";
 
-        if (currentSortKey === 'durata') {
-            let numA = parseInt(valA) || 0;
-            let numB = parseInt(valB) || 0;
-            return currentSortOrder === 'asc' ? numA - numB : numB - numA;
+        if (currentSortKey === "durata" || currentSortKey === "nr_pagini") {
+            const numA = parseInt(valA, 10) || 0;
+            const numB = parseInt(valB, 10) || 0;
+            return currentSortOrder === "asc" ? numA - numB : numB - numA;
         }
 
-        return currentSortOrder === 'asc'
-            ? valA.localeCompare(valB, 'ro', { sensitivity: 'base' })
-            : valB.localeCompare(valA, 'ro', { sensitivity: 'base' });
+        return currentSortOrder === "asc"
+            ? valA.localeCompare(valB, "ro", { sensitivity: "base" })
+            : valB.localeCompare(valA, "ro", { sensitivity: "base" });
     });
 
-    filteredList.forEach((item) => {
+    filteredList.forEach(item => {
         const originalIndex = database[currentCategory].findIndex(x => x.cod === item.cod);
-
-        const tr = document.createElement('tr');
+        const tr = document.createElement("tr");
         tr.className = "hover:bg-gray-750/40 transition border-b border-gray-700/40 align-middle";
-
-        let actionTd = isAdmin ? `
-            <td class="p-3 text-center space-x-1 whitespace-nowrap">
-                <button onclick="openModal('edit', ${originalIndex})" class="p-1.5 text-blue-400 hover:text-blue-300 hover:bg-gray-700 rounded-lg transition" title="Modifică"><i class="fa-solid fa-pen-to-square"></i></button>
-            </td>
-        ` : '';
-
-        if (currentCategory === 'filme') {
-            const hasImdb = item.imdb && item.imdb.trim() !== "" && item.imdb !== "-" && item.imdb.toLowerCase().startsWith('http');
-            const imdbBtnClass = hasImdb ? 'imdb-btn-active' : 'imdb-btn-inactive';
-            const imdbAttr = hasImdb ? `href="${item.imdb}" target="_blank"` : `onclick="alert('Fără link IMDB valid.')"`;
-
-            const hasCineMagia = item.cinemagia && item.cinemagia.trim() !== "" && item.cinemagia !== "-" && item.cinemagia.toLowerCase().startsWith('http');
-            const cmBtnClass = hasCineMagia ? 'imdb-btn-active' : 'imdb-btn-inactive';
-            const cmAttr = hasCineMagia ? `href="${item.cinemagia}" target="_blank"` : `onclick="alert('Fără link CineMagia valid.')"`;
-
-            tr.innerHTML = `
-                <td class="p-3 font-semibold text-white">${item.titlu}</td>
-                <td class="p-3 text-xs text-gray-400 italic">${item.actori || '-'}</td>
-                <td class="p-3 text-xs text-gray-400">${item.regizor || '-'}</td>
-                <td class="p-3 text-xs text-gray-400">${item.gen || '-'}</td>
-                <td class="p-3 text-xs text-gray-400 font-mono">${item.durata || '-'}</td>
-                <td class="p-3 text-center">
-                    <a ${imdbAttr} class="${imdbBtnClass} px-2 py-0.5 rounded text-[10px] font-extrabold tracking-tight inline-flex items-center gap-1 transition shadow-sm cursor-pointer">
-                        <i class="fa-brands fa-imdb text-sm"></i> IMDB
-                    </a>
-                </td>
-                <td class="p-3 text-center">
-                    <a ${cmAttr} class="${cmBtnClass} px-2 py-0.5 rounded text-[10px] font-extrabold tracking-tight inline-flex items-center gap-1 transition shadow-sm cursor-pointer">
-                        <i class="fa-solid fa-film text-sm"></i> CineMagia
-                    </a>
-                </td>
-                ${actionTd}
-            `;
-        } else {
-            tr.innerHTML = `
-                <td class="p-3 font-mono text-xs text-blue-400 font-bold">${item.cod || ''}</td>
-                <td class="p-3 font-semibold text-white">${item.autor || '-'}</td>
-                <td class="p-3 text-gray-300 font-medium">${item.titlu}</td>
-                <td class="p-3 text-xs">${item.tip || '-'}</td>
-                <td class="p-3 text-xs text-gray-400">${item.gen || ''}</td>
-                ${actionTd}
-            `;
-        }
-
+        tr.innerHTML = handler.renderRow(item, originalIndex, isAdmin);
         tbody.appendChild(tr);
     });
 
-    document.getElementById('item-count').textContent = `${filteredList.length} elemente identificate`;
+    document.getElementById("item-count").textContent = `${filteredList.length} elemente identificate`;
 }
 
-function processExcelPaste() {
-    if (currentCategory === 'muzica' && window.processMuzicaExcelPaste) {
-        window.processMuzicaExcelPaste();
-        return;
-    }
-
-    const txt = document.getElementById('excel-paste-area').value.trim();
-    if (!txt) {
-        alert("Caseta este goală! Te rog lipsește datele copiate din Excel.");
-        return;
-    }
-
-    const tipGlobal = document.getElementById('form-tip').value;
-    const statusGlobal = document.getElementById('form-status').value;
-    const anGlobal = document.getElementById('form-an').value.trim() || "-";
-
-    const linii = txt.split('\n');
-    let elementeAdaugate = 0;
-    let itemsToInsert = [];
-
-    let maxNum = 0;
-    database.filme.forEach(f => {
-        if (f.cod && f.cod.startsWith("F25-")) {
-            const numPart = parseInt(f.cod.replace("F25-", ""));
-            if (!isNaN(numPart) && numPart > maxNum) maxNum = numPart;
-        }
-    });
-
-    linii.forEach(linie => {
-        if (!linie.trim()) return;
-
-        const coloane = linie.split('\t');
-
-        let titlu = coloane[0] ? coloane[0].trim() : "";
-        if (!titlu) return;
-
-        let actori = coloane[1] ? coloane[1].trim() : "-";
-        let gen = coloane[2] ? coloane[2].trim() : "-";
-        let durata = coloane[3] ? coloane[3].trim() : "-";
-        let imdb = coloane[4] ? coloane[4].trim() : "-";
-        let cinemagia = coloane[5] ? coloane[5].trim() : "-";
-
-        maxNum++;
-        let noulCod = "F25-" + String(maxNum).padStart(3, '0');
-
-        let filmNou = {
-            cod: noulCod,
-            titlu: titlu,
-            tip: tipGlobal,
-            status: statusGlobal,
-            gen: gen,
-            an: anGlobal,
-            regizor: "-",
-            durata: durata,
-            actori: actori,
-            imdb: imdb,
-            cinemagia: cinemagia,
-            url_img: ""
-        };
-
-        database.filme.push(filmNou);
-        itemsToInsert.push({ cod: filmNou.cod, categorie: 'filme', date: filmNou });
-        elementeAdaugate++;
-    });
-
-    if (elementeAdaugate > 0) {
-        persistBatch(itemsToInsert);
-        buildFiltersUI();
-        renderTable();
-        document.getElementById('excel-paste-area').value = "";
-        closeModal();
-        alert(`Succes! S-au vărsat ${elementeAdaugate} elemente.`);
-    } else {
-        alert("Nu s-a putut procesa nicio linie.");
-    }
-}
-
-function applyImageGeometry() {
-    const wrapper = document.getElementById('image-wrapper');
-    if (currentCategory === 'filme') {
-        wrapper.style.minWidth = '160px'; wrapper.style.maxWidth = '160px'; wrapper.style.width = '160px'; wrapper.style.height = '225px';
-        document.getElementById('form-image-label').textContent = "Afiș (160x225)";
-        document.getElementById('modal-category-badge').textContent = "Filme & Seriale";
-    } else {
-        wrapper.style.minWidth = '175px'; wrapper.style.maxWidth = '175px'; wrapper.style.width = '175px'; wrapper.style.height = '175px';
-        document.getElementById('form-image-label').textContent = "Copertă (175x175)";
-        document.getElementById('modal-category-badge').textContent = "Media / Muzică";
-    }
-}
-
-function generateFormFieldsHTML() {
-    if (currentCategory === 'muzica' && window.generateMuzicaFormFieldsHTML) {
-        window.generateMuzicaFormFieldsHTML();
-        return;
-    }
-
-    const container = document.getElementById('dynamic-form-fields');
-    if (currentCategory === 'filme') {
-        container.innerHTML = `
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Cod Element *</label><input type="text" id="form-cod" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-                <div class="grid grid-cols-2 gap-2">
-                    <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tip</label><select id="form-tip" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"><option value="Film">Film</option><option value="Serial">Serial</option></select></div>
-                    <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Status *</label><select id="form-status" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"><option value="Vizionat">Vizionat</option><option value="De vizionat">De vizionat</option><option value="In asteptare">In asteptare</option></select></div>
-                </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Gen film</label><input type="text" id="form-gen" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">An lansare</label><input type="text" id="form-an" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            </div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Titlu original *</label><input type="text" id="form-titlu" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Regizor</label><input type="text" id="form-regizor" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Durată / Episoade</label><input type="text" id="form-durata" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            </div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">În distribuție (Actori) *</label><input type="text" id="form-actori" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="flex flex-col mt-2"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">URL Afiș</label><input type="url" id="form-url-img" oninput="updateImagePreview(this.value)" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Link URL IMDB</label><input type="url" id="form-imdb" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Link URL CineMagia</label><input type="url" id="form-cinemagia" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            </div>
-        `;
-    } else {
-        container.innerHTML = `
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Cod Element *</label><input type="text" id="form-cod" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-                <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tip Format</label><input type="text" id="form-tip" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-                </div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Autor / Artist *</label><input type="text" id="form-autor" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Titlu *</label><input type="text" id="form-titlu" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Gen / Domeniu</label><input type="text" id="form-gen" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">URL Copertă</label><input type="url" id="form-url-img" oninput="updateImagePreview(this.value)" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-        `;
-    }
-}
+/* --- Mod Admin --- */
 
 function toggleAdminMode() {
     if (!isAdmin) {
-        document.getElementById('password-modal').classList.remove('hidden');
-        document.getElementById('password-input').value = '';
-        setTimeout(() => document.getElementById('password-input').focus(), 100);
+        document.getElementById("password-modal").classList.remove("hidden");
+        document.getElementById("password-input").value = "";
+        setTimeout(() => document.getElementById("password-input").focus(), 100);
     } else {
         isAdmin = false;
         setAdminUI(false);
@@ -479,12 +297,12 @@ function toggleAdminMode() {
 }
 
 function closePasswordModal() {
-    document.getElementById('password-modal').classList.add('hidden');
-    document.getElementById('password-input').value = '';
+    document.getElementById("password-modal").classList.add("hidden");
+    document.getElementById("password-input").value = "";
 }
 
 function verifyAdminPassword() {
-    const pass = document.getElementById('password-input').value;
+    const pass = document.getElementById("password-input").value;
     if (pass === ADMIN_PASSWORD) {
         isAdmin = true;
         setAdminUI(true);
@@ -493,210 +311,408 @@ function verifyAdminPassword() {
         renderTable();
     } else {
         alert("Parolă incorectă!");
-        document.getElementById('password-input').value = '';
-        document.getElementById('password-input').focus();
+        document.getElementById("password-input").value = "";
+        document.getElementById("password-input").focus();
     }
 }
 
 function setAdminUI(enabled) {
-    const toggleBtn = document.getElementById('admin-toggle-btn');
-    const addBtn = document.getElementById('add-new-btn');
-    const badge = document.getElementById('admin-badge');
+    const toggleBtn = document.getElementById("admin-toggle-btn");
+    const addBtn = document.getElementById("add-new-btn");
+    const badge = document.getElementById("admin-badge");
 
     if (enabled) {
         toggleBtn.innerHTML = '<i class="fa-solid fa-right-from-bracket mr-1.5"></i> Blocare date';
-        toggleBtn.className = "px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-xl transition shadow-lg shadow-red-950/30 whitespace-nowrap";
-        addBtn.classList.remove('hidden');
-        badge.classList.remove('hidden');
+        toggleBtn.className = "px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-xl transition shadow-lg shadow-red-950/30 whitespace-nowrap cursor-pointer";
+        addBtn.classList.remove("hidden");
+        badge.classList.remove("hidden");
     } else {
         toggleBtn.innerHTML = '<i class="fa-solid fa-lock-open mr-1.5"></i> Actualizare date';
-        toggleBtn.className = "px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl transition shadow-lg shadow-blue-950/30 whitespace-nowrap";
-        addBtn.classList.add('hidden');
-        badge.classList.add('hidden');
+        toggleBtn.className = "px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl transition shadow-lg shadow-blue-950/30 whitespace-nowrap cursor-pointer";
+        addBtn.classList.add("hidden");
+        badge.classList.add("hidden");
         closeModal();
     }
 }
 
-function openModal(mode, index = null) {
-    if (!isAdmin) return;
-    generateFormFieldsHTML();
-    applyImageGeometry();
+/* --- Geometrie și Încărcare Inteligentă Imagini (Varianta C) --- */
 
-    const modal = document.getElementById('crud-modal');
-    const deleteBtn = document.getElementById('form-delete-btn');
-    const importZone = document.getElementById('excel-import-zone');
+function applyImageGeometry(wrapperEl, labelEl = null, badgeEl = null) {
+    const geometries = {
+        filme: { width: "160px", height: "225px", label: "Afiș (160×225)", badge: "Filme & Seriale" },
+        carti: { width: "160px", height: "225px", label: "Copertă carte (160×225)", badge: "Cărți" },
+        muzica: { width: "175px", height: "175px", label: "Copertă disc (175×175)", badge: "Muzică" }
+    };
+    const cfg = geometries[currentCategory] || geometries.filme;
 
-    modal.classList.remove('hidden');
+    if (wrapperEl) {
+        wrapperEl.style.minWidth = cfg.width;
+        wrapperEl.style.maxWidth = cfg.width;
+        wrapperEl.style.width = cfg.width;
+        wrapperEl.style.height = cfg.height;
+    }
+    if (labelEl) labelEl.textContent = cfg.label;
+    if (badgeEl) badgeEl.textContent = cfg.badge;
+}
 
-    if (mode === 'add') {
-        document.getElementById('form-edit-index').value = "";
-        deleteBtn.classList.add('hidden');
+function setImageStatus(message, tone = "neutral") {
+    const el = document.getElementById("image-status-msg");
+    if (!el) return;
+    el.textContent = message || "";
+    el.className = "text-[11px] text-center mt-2 min-h-[16px] " + (
+        tone === "error" ? "text-amber-400" :
+        tone === "success" ? "text-green-400" :
+        "text-gray-400"
+    );
+}
 
-        if (currentCategory === 'filme') {
-            const codInput = document.getElementById('form-cod');
-            if (codInput) {
-                codInput.disabled = false;
-                codInput.classList.remove('opacity-50', 'cursor-not-allowed');
-                let maxNum = 0;
-                database.filme.forEach(f => {
-                    if (f.cod && f.cod.startsWith("F25-")) {
-                        const numPart = parseInt(f.cod.replace("F25-", ""));
-                        if (!isNaN(numPart) && numPart > maxNum) maxNum = numPart;
-                    }
-                });
-                codInput.value = "F25-" + String(maxNum + 1).padStart(3, '0');
-            }
-            if (importZone) importZone.classList.remove('hidden');
-        }
-        resetFormFields(false);
-    } else if (mode === 'edit' && index !== null) {
-        document.getElementById('form-edit-index').value = index;
-        deleteBtn.classList.remove('hidden');
-        if (importZone) importZone.classList.add('hidden');
+function applyImageLoader(imgEl, placeholderEls, rawUrl, statusCallback = null) {
+    const clean = safeExternalUrl(rawUrl);
+    const clearBtn = document.getElementById("image-clear-btn");
 
-        const codInput = document.getElementById('form-cod');
-        if (codInput) {
-            codInput.disabled = true;
-            codInput.classList.add('opacity-50', 'cursor-not-allowed');
-        }
-        fillFormValues(index);
+    if (!clean) {
+        imgEl.onload = null;
+        imgEl.onerror = null;
+        imgEl.src = "";
+        imgEl.classList.add("hidden");
+        placeholderEls.forEach(p => p && p.classList.remove("hidden"));
+        if (clearBtn && imgEl.id === "image-preview-element") clearBtn.classList.add("hidden");
+        if (statusCallback) statusCallback("");
+        return;
     }
 
-    if (currentCategory === 'muzica' && window.onMuzicaModalOpen) {
-        window.onMuzicaModalOpen(mode, index);
+    if (clearBtn && imgEl.id === "image-preview-element") clearBtn.classList.remove("hidden");
+    const isOwnStorage = clean.includes("/storage/v1/object/public/" + STORAGE_BUCKET + "/");
+    let triedProxy = false;
+
+    imgEl.referrerPolicy = "no-referrer";
+
+    imgEl.onload = () => {
+        imgEl.classList.remove("hidden");
+        placeholderEls.forEach(p => p && p.classList.add("hidden"));
+        if (statusCallback) statusCallback("");
+    };
+
+    imgEl.onerror = () => {
+        if (!isOwnStorage && !triedProxy) {
+            triedProxy = true;
+            imgEl.src = "https://images.weserv.nl/?url=" + encodeURIComponent(clean.replace(/^https?:\/\//i, ""));
+            return;
+        }
+        imgEl.classList.add("hidden");
+        placeholderEls.forEach(p => p && p.classList.remove("hidden"));
+        if (statusCallback) {
+            statusCallback("Linkul nu a putut fi afișat direct. Folosește «Încarcă poză».", "error");
+        }
+    };
+
+    imgEl.src = clean;
+}
+
+function updateImagePreview(url) {
+    const img = document.getElementById("image-preview-element");
+    const icon = document.getElementById("image-placeholder-icon");
+    const text = document.getElementById("image-placeholder-text");
+    applyImageLoader(img, [icon, text], url, setImageStatus);
+}
+
+function clearImageField() {
+    const input = document.getElementById("form-url-img");
+    if (input) input.value = "";
+    updateImagePreview("");
+}
+
+function resizeImageToJpegBlob(file, maxDimension = 900, quality = 0.85) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Nu s-a putut citi fișierul selectat."));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error("Fișierul selectat nu este o imagine validă."));
+            img.onload = () => {
+                let { width, height } = img;
+                if (width > maxDimension || height > maxDimension) {
+                    const ratio = Math.min(maxDimension / width, maxDimension / height);
+                    width = Math.round(width * ratio);
+                    height = Math.round(height * ratio);
+                }
+                const canvas = document.createElement("canvas");
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext("2d");
+                ctx.drawImage(img, 0, 0, width, height);
+                canvas.toBlob(
+                    blob => (blob ? resolve(blob) : reject(new Error("Eroare la procesarea imaginii."))),
+                    "image/jpeg",
+                    quality
+                );
+            };
+            img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function handleImageFileUpload(event) {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const uploadBtn = document.getElementById("image-upload-btn");
+    uploadBtn.disabled = true;
+    uploadBtn.classList.add("opacity-60");
+    setImageStatus("Se încarcă imaginea...", "neutral");
+
+    try {
+        const blob = await resizeImageToJpegBlob(file);
+        const codVal = (document.getElementById("form-cod")?.value || "item").replace(/[^a-zA-Z0-9_-]/g, "");
+        const filePath = `${currentCategory}/${codVal}-${Date.now()}.jpg`;
+
+        const { error: uploadError } = await sb.storage
+            .from(STORAGE_BUCKET)
+            .upload(filePath, blob, { contentType: "image/jpeg", upsert: true });
+
+        if (uploadError) throw uploadError;
+
+        const { data: urlData } = sb.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+        const publicUrl = urlData?.publicUrl;
+        if (!publicUrl) throw new Error("Nu s-a putut obține linkul imaginii.");
+
+        const urlInput = document.getElementById("form-url-img");
+        if (urlInput) urlInput.value = publicUrl;
+        updateImagePreview(publicUrl);
+        setImageStatus("Imagine încărcată cu succes!", "success");
+    } catch (err) {
+        setImageStatus("Eroare la încărcare: " + (err.message || err), "error");
+    } finally {
+        uploadBtn.disabled = false;
+        uploadBtn.classList.remove("opacity-60");
+    }
+}
+
+/* --- Modal Vezi Detalii --- */
+
+function showDetails(index) {
+    const item = database[currentCategory]?.[index];
+    const handler = getCategoryHandler();
+    if (!item || !handler) return;
+
+    currentDetailsIndex = index;
+
+    const badge = document.getElementById("details-category-badge");
+    const wrapper = document.getElementById("details-image-wrapper");
+    applyImageGeometry(wrapper, null, badge);
+
+    document.getElementById("details-modal-title").innerHTML = `
+        <i class="fa-solid fa-circle-info text-blue-500"></i>
+        <span>${escapeHtml(item.titlu || "Detalii element")}</span>
+    `;
+
+    const img = document.getElementById("details-image-element");
+    const placeholder = document.getElementById("details-image-placeholder");
+    applyImageLoader(img, [placeholder], item.url_img);
+
+    document.getElementById("details-content").innerHTML = handler.renderDetailsHTML(item);
+
+    const editBtn = document.getElementById("details-edit-btn");
+    if (isAdmin) {
+        editBtn.classList.remove("hidden");
+    } else {
+        editBtn.classList.add("hidden");
+    }
+
+    document.getElementById("details-modal").classList.remove("hidden");
+}
+
+function closeDetailsModal() {
+    document.getElementById("details-modal").classList.add("hidden");
+    currentDetailsIndex = null;
+}
+
+function editFromDetails() {
+    const idx = currentDetailsIndex;
+    closeDetailsModal();
+    if (idx !== null) openModal("edit", idx);
+}
+
+/* --- Modal Adăugare / Modificare / Import Excel --- */
+
+function openModal(mode, index = null) {
+    if (!isAdmin) return;
+    const handler = getCategoryHandler();
+    if (!handler) return;
+
+    const fieldsContainer = document.getElementById("dynamic-form-fields");
+    handler.generateFormFieldsHTML(fieldsContainer);
+    applyImageGeometry(
+        document.getElementById("image-wrapper"),
+        document.getElementById("form-image-label"),
+        document.getElementById("modal-category-badge")
+    );
+
+    const modal = document.getElementById("crud-modal");
+    const deleteBtn = document.getElementById("form-delete-btn");
+    const importZone = document.getElementById("excel-import-zone");
+    const titleEl = document.getElementById("crud-modal-title");
+
+    modal.classList.remove("hidden");
+
+    if (mode === "add") {
+        titleEl.innerHTML = '<i class="fa-solid fa-square-poll-horizontal text-blue-500"></i> Inserare caracteristici';
+        document.getElementById("form-edit-index").value = "";
+        deleteBtn.classList.add("hidden");
+        resetFormFields(true);
+
+        const codInput = document.getElementById("form-cod");
+        if (codInput) {
+            codInput.disabled = false;
+            codInput.classList.remove("opacity-50", "cursor-not-allowed");
+            codInput.value = generateNextCode(database[currentCategory], handler.codePrefix);
+        }
+
+        if (importZone) {
+            importZone.classList.remove("hidden");
+            document.getElementById("excel-import-hint").innerHTML =
+                `<i class="fa-solid fa-circle-info text-blue-400 mr-1"></i> ${handler.excelHintHTML}`;
+            document.getElementById("excel-paste-area").placeholder = handler.excelPlaceholder;
+            document.getElementById("excel-paste-area").value = "";
+        }
+    } else if (mode === "edit" && index !== null) {
+        titleEl.innerHTML = '<i class="fa-solid fa-pen-to-square text-blue-500"></i> Modificare caracteristici';
+        document.getElementById("form-edit-index").value = index;
+        deleteBtn.classList.remove("hidden");
+        if (importZone) importZone.classList.add("hidden");
+
+        const codInput = document.getElementById("form-cod");
+        if (codInput) {
+            codInput.disabled = true;
+            codInput.classList.add("opacity-50", "cursor-not-allowed");
+        }
+        const item = database[currentCategory][index];
+        if (item) handler.fillFormValues(item);
     }
 }
 
 function closeModal() {
-    document.getElementById('crud-modal').classList.add('hidden');
+    document.getElementById("crud-modal").classList.add("hidden");
+    setImageStatus("");
 }
 
-function updateImagePreview(url) {
-    const icon = document.getElementById('image-placeholder-icon');
-    const text = document.getElementById('image-placeholder-text');
-    const img = document.getElementById('image-preview-element');
-    if (url && url.trim() !== "" && url.toLowerCase().startsWith('http')) {
-        let cleanUrl = url.trim();
-        let proxyUrl = "https://images.weserv.nl/?url=" + encodeURIComponent(cleanUrl.replace(/^https?:\/\//i, ''));
-
-        img.src = proxyUrl;
-        img.classList.remove('hidden');
-        icon.classList.add('hidden');
-        text.classList.add('hidden');
-    } else {
-        img.src = "";
-        img.classList.add('hidden');
-        icon.classList.remove('hidden');
-        text.classList.remove('hidden');
-    }
-}
-
-function fillFormValues(index) {
-    if (currentCategory === 'muzica' && window.fillMuzicaFormValues) {
-        window.fillMuzicaFormValues(index);
-        return;
-    }
-
-    const item = database[currentCategory][index];
-    document.getElementById('form-cod').value = item.cod || '';
-    document.getElementById('form-titlu').value = item.titlu || '';
-    document.getElementById('form-tip').value = item.tip || '';
-    if(document.getElementById('form-gen')) document.getElementById('form-gen').value = item.gen || '';
-    if(document.getElementById('form-an')) document.getElementById('form-an').value = item.an || '';
-    if(document.getElementById('form-url-img')) {
-        document.getElementById('form-url-img').value = item.url_img || '';
-        updateImagePreview(item.url_img);
-    }
-
-    if (currentCategory === 'filme') {
-        document.getElementById('form-status').value = item.status || 'De vizionat';
-        document.getElementById('form-regizor').value = item.regizor || '';
-        document.getElementById('form-durata').value = item.durata || '';
-        document.getElementById('form-actori').value = item.actori || '';
-        document.getElementById('form-imdb').value = item.imdb || '';
-        document.getElementById('form-cinemagia').value = item.cinemagia || '';
-    } else {
-        if(document.getElementById('form-autor')) document.getElementById('form-autor').value = item.autor || '';
-    }
-}
-
-function saveElement(event) {
+async function saveElement(event) {
     event.preventDefault();
     if (!isAdmin) return;
+    const handler = getCategoryHandler();
+    if (!handler) return;
 
-    if (currentCategory === 'muzica' && window.saveMuzicaElement) {
-        window.saveMuzicaElement(event);
+    const idxStr = document.getElementById("form-edit-index").value;
+    const cod = (document.getElementById("form-cod")?.value || "").trim();
+    if (!cod) {
+        alert("Codul elementului este obligatoriu!");
         return;
     }
 
-    const idxStr = document.getElementById('form-edit-index').value;
-    const cod = document.getElementById('form-cod').value.trim();
-    const titlu = document.getElementById('form-titlu').value.trim();
-    const tip = document.getElementById('form-tip').value;
-    const gen = document.getElementById('form-gen') ? document.getElementById('form-gen').value.trim() : '';
-    const url_img = document.getElementById('form-url-img') ? document.getElementById('form-url-img').value.trim() : '';
-
-    let item = { cod, titlu, tip, gen, url_img };
-
-    if (currentCategory === 'filme') {
-        item.status = document.getElementById('form-status').value;
-        item.an = document.getElementById('form-an').value.trim();
-        item.regizor = document.getElementById('form-regizor').value.trim();
-        item.durata = document.getElementById('form-durata').value.trim();
-        item.actori = document.getElementById('form-actori').value.trim();
-        item.imdb = document.getElementById('form-imdb').value.trim();
-        item.cinemagia = document.getElementById('form-cinemagia').value.trim();
-    } else {
-        item.autor = document.getElementById('form-autor').value.trim();
+    if (idxStr === "" && database[currentCategory].some(x => x.cod.toLowerCase() === cod.toLowerCase())) {
+        alert("Atenție! Acest Cod Element există deja în tabelă.");
+        return;
     }
+
+    const result = handler.collectFormData(cod);
+    if (result.error) {
+        alert(result.error);
+        return;
+    }
+
+    const saveBtn = document.getElementById("form-save-btn");
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Se salvează...";
+
+    const saved = await persistItem(currentCategory, result.item);
+    saveBtn.disabled = false;
+    saveBtn.textContent = "Salvează";
+
+    if (!saved.ok) return;
 
     if (idxStr === "") {
-        if (database[currentCategory].some(x => x.cod.toLowerCase() === cod.toLowerCase())) {
-            alert("Atenție! Acest Cod Element există deja în catalog."); return;
-        }
-        database[currentCategory].push(item);
+        database[currentCategory].push(saved.data);
     } else {
-        database[currentCategory][parseInt(idxStr)] = item;
+        database[currentCategory][parseInt(idxStr, 10)] = saved.data;
     }
 
-    persistItem(currentCategory, item);
     buildFiltersUI();
     closeModal();
     renderTable();
 }
 
-function deleteCurrentElement() {
+async function deleteCurrentElement() {
     if (!isAdmin) return;
-    const idxStr = document.getElementById('form-edit-index').value;
-    if (idxStr !== "") {
-        if (confirm("Sigur doriți să ștergeți definitiv acest element?")) {
-            const idx = parseInt(idxStr);
-            const cod = database[currentCategory][idx].cod;
-            database[currentCategory].splice(idx, 1);
-            removeItem(cod);
-            buildFiltersUI();
-            closeModal();
-            renderTable();
-        }
-    }
+    const idxStr = document.getElementById("form-edit-index").value;
+    if (idxStr === "") return;
+
+    if (!confirm("Sigur doriți să ștergeți definitiv acest element?")) return;
+
+    const idx = parseInt(idxStr, 10);
+    const cod = database[currentCategory][idx]?.cod;
+    if (!cod) return;
+
+    const res = await removeItem(currentCategory, cod);
+    if (!res.ok) return;
+
+    database[currentCategory].splice(idx, 1);
+    buildFiltersUI();
+    closeModal();
+    renderTable();
 }
 
-function resetFormFields(clearCod = true) {
-    const idx = document.getElementById('form-edit-index').value;
-    const oldCod = document.getElementById('form-cod').value;
-    document.getElementById('crud-form').reset();
-    document.getElementById('form-edit-index').value = idx;
+async function processExcelPaste() {
+    if (!isAdmin) return;
+    const handler = getCategoryHandler();
+    if (!handler) return;
 
-    const codInput = document.getElementById('form-cod');
+    const txt = document.getElementById("excel-paste-area").value.trim();
+    if (!txt) {
+        alert("Caseta este goală! Lipește rândurile copiate din Excel.");
+        return;
+    }
+
+    const lines = txt.split(/\r?\n/);
+    const { items, skipped } = handler.parseExcelRows(lines, database[currentCategory]);
+
+    if (!items.length) {
+        alert("Nu s-a putut procesa niciun rând valid. Verifică ordinea coloanelor.");
+        return;
+    }
+
+    const res = await persistBatch(currentCategory, items);
+    if (!res.ok) return;
+
+    database[currentCategory].push(...res.data);
+    buildFiltersUI();
+    document.getElementById("excel-paste-area").value = "";
+    closeModal();
+    renderTable();
+
+    const skipMsg = skipped > 0 ? ` (${skipped} rânduri goale/incomplete ignorate)` : "";
+    alert(`Succes! S-au salvat ${res.data.length} elemente în tabela ${currentCategory}${skipMsg}.`);
+}
+
+function resetFormFields(clearCod = false) {
+    const idx = document.getElementById("form-edit-index").value;
+    const oldCod = document.getElementById("form-cod")?.value || "";
+    document.getElementById("crud-form").reset();
+    document.getElementById("form-edit-index").value = idx;
+
+    const codInput = document.getElementById("form-cod");
     if (codInput && !clearCod) {
         codInput.value = oldCod;
     }
     updateImagePreview("");
+    setImageStatus("");
 }
 
 async function initApp() {
     await loadDatabase();
     resetFiltersObject();
-    switchCategory('filme');
+    switchCategory("filme");
 }
-initApp();
+
+document.addEventListener("DOMContentLoaded", initApp);

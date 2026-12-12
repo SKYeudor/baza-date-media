@@ -1,267 +1,291 @@
-const SUPORT_FIZIC_OPTIONS = ["Tipărite pe hârtie", "Electronice"];
-const GEN_TEMATIC_OPTIONS = ["Polițist", "Thriller", "Romance", "Istoric", "Social", "Acțiune", "Science-Fiction", "Fantasy", "Horror"];
+(function () {
+    const SUPORT_FIZIC_OPTIONS = ["Tipărite pe hârtie", "Electronice"];
+    const GEN_TEMATIC_SUGGESTIONS = ["Polițist", "Thriller", "Romance", "Istoric", "Social", "Acțiune", "Science-Fiction", "Fantasy", "Horror", "Economie", "Biografie", "Dezvoltare personală"];
 
-function getUniqueYearsFromCartiDB() {
-    const aniSet = new Set();
-    (database.carti || []).forEach(c => {
-        if (c.an && c.an !== "-") {
-            aniSet.add(c.an.trim());
-        }
-    });
-    return Array.from(aniSet).sort((a, b) => b - a);
-}
+    function getCartiGenresList() {
+        const dynamicGenres = getUniqueSortedValues(database.carti, "gen_tematic", false);
+        const merged = new Set([...GEN_TEMATIC_SUGGESTIONS, ...dynamicGenres]);
+        return Array.from(merged).sort((a, b) => a.localeCompare(b, "ro", { sensitivity: "base" }));
+    }
 
-window.buildCartiFiltersUI = function() {
-    const container = document.getElementById('filters-container');
-    const aniUnici = getUniqueYearsFromCartiDB();
+    window.MEDRAF_CATEGORIES.carti = {
+        codePrefix: "C26-",
+        defaultSortKey: "autor",
 
-    let anOptionsHtml = '<option value="Toate">Toate</option>';
-    aniUnici.forEach(an => { anOptionsHtml += `<option value="${an}">${an}</option>`; });
+        defaultFilters() {
+            return { suport: "Toate", gen: "Toate", an: "Toate", text1: "", text2: "" };
+        },
 
-    let suportOptionsHtml = '<option value="Toate">Toate</option>';
-    SUPORT_FIZIC_OPTIONS.forEach(s => { suportOptionsHtml += `<option value="${s}">${s}</option>`; });
+        buildFiltersUI(container, filters) {
+            const aniUnici = getUniqueSortedValues(database.carti, "an", true);
+            const genuriDisponibile = getUniqueSortedValues(database.carti, "gen_tematic", false);
+            const filterGenOptions = genuriDisponibile.length ? genuriDisponibile : GEN_TEMATIC_SUGGESTIONS;
 
-    let genOptionsHtml = '<option value="Toate">Toate</option>';
-    GEN_TEMATIC_OPTIONS.forEach(g => { genOptionsHtml += `<option value="${g}">${g}</option>`; });
+            container.innerHTML = `
+                <div class="flex flex-col shrink-0 min-w-[170px]">
+                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Suport fizic</label>
+                    <select id="filter-suport" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                        ${buildSelectOptionsHTML(SUPORT_FIZIC_OPTIONS, filters.suport || "Toate")}
+                    </select>
+                </div>
+                <div class="flex flex-col shrink-0 min-w-[150px]">
+                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Gen tematic</label>
+                    <select id="filter-gen" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                        ${buildSelectOptionsHTML(filterGenOptions, filters.gen || "Toate")}
+                    </select>
+                </div>
+                <div class="flex flex-col shrink-0 min-w-[110px]">
+                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Anul apariției</label>
+                    <select id="filter-an" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                        ${buildSelectOptionsHTML(aniUnici, filters.an || "Toate")}
+                    </select>
+                </div>
+                <div class="flex flex-col flex-1 min-w-[160px]">
+                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Autor</label>
+                    <input type="text" id="filter-text1" value="${escapeHtml(filters.text1 || "")}" placeholder="Caută autor..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="flex flex-col flex-1 min-w-[160px]">
+                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Titlul</label>
+                    <input type="text" id="filter-text2" value="${escapeHtml(filters.text2 || "")}" placeholder="Caută titlu..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
+                </div>
+            `;
+        },
 
-    container.innerHTML = `
-        <div class="flex flex-col shrink-0 min-w-[170px]">
-            <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Suport fizic</label>
-            <select id="filter-suport" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                ${suportOptionsHtml}
-            </select>
-        </div>
-        <div class="flex flex-col shrink-0 min-w-[150px]">
-            <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Gen tematic</label>
-            <select id="filter-gen" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                ${genOptionsHtml}
-            </select>
-        </div>
-        <div class="flex flex-col shrink-0 min-w-[110px]">
-            <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Anul apariției</label>
-            <select id="filter-an" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                ${anOptionsHtml}
-            </select>
-        </div>
-        <div class="flex flex-col flex-1 min-w-[160px]">
-            <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Autor</label>
-            <input type="text" id="filter-text1" placeholder="Caută autor..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
-        </div>
-        <div class="flex flex-col flex-1 min-w-[160px]">
-            <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Titlul</label>
-            <input type="text" id="filter-text2" placeholder="Caută titlu..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
-        </div>
-    `;
+        readFilters() {
+            return {
+                suport: document.getElementById("filter-suport")?.value || "Toate",
+                gen: document.getElementById("filter-gen")?.value || "Toate",
+                an: document.getElementById("filter-an")?.value || "Toate",
+                text1: (document.getElementById("filter-text1")?.value || "").trim().toLowerCase(),
+                text2: (document.getElementById("filter-text2")?.value || "").trim().toLowerCase()
+            };
+        },
 
-    if (document.getElementById('filter-suport')) document.getElementById('filter-suport').value = activeFilters.suport || "Toate";
-    if (document.getElementById('filter-gen')) document.getElementById('filter-gen').value = activeFilters.gen || "Toate";
-    if (document.getElementById('filter-an')) document.getElementById('filter-an').value = activeFilters.an || "Toate";
-    if (document.getElementById('filter-text1')) document.getElementById('filter-text1').value = activeFilters.text1 || "";
-    if (document.getElementById('filter-text2')) document.getElementById('filter-text2').value = activeFilters.text2 || "";
-};
+        matchesFilter(item, filters) {
+            if (filters.suport && filters.suport !== "Toate" && item.suport_fizic !== filters.suport) return false;
+            if (filters.gen && filters.gen !== "Toate" && item.gen_tematic !== filters.gen) return false;
+            if (filters.an && filters.an !== "Toate" && item.an !== filters.an) return false;
+            if (filters.text1 && !(item.autor || "").toLowerCase().includes(filters.text1)) return false;
+            if (filters.text2 && !(item.titlu || "").toLowerCase().includes(filters.text2)) return false;
+            return true;
+        },
 
-window.handleCartiSearch = function() {
-    activeFilters.suport = document.getElementById('filter-suport').value;
-    activeFilters.gen = document.getElementById('filter-gen').value;
-    activeFilters.an = document.getElementById('filter-an').value;
-    activeFilters.text1 = document.getElementById('filter-text1').value.trim().toLowerCase();
-    activeFilters.text2 = document.getElementById('filter-text2').value.trim().toLowerCase();
-    renderTable();
-};
+        buildTableHeaderUI(headerRow, admin) {
+            const actionsHtml = admin ? `<th class="p-3 text-center w-20">Acțiuni</th>` : "";
+            headerRow.innerHTML = `
+                <th class="p-3 sortable" onclick="handleHeaderSort('autor')">Autor ${getSortIndicator("autor")}</th>
+                <th class="p-3 sortable" onclick="handleHeaderSort('titlu')">Titlul ${getSortIndicator("titlu")}</th>
+                <th class="p-3 sortable" onclick="handleHeaderSort('gen_tematic')">Gen tematic ${getSortIndicator("gen_tematic")}</th>
+                <th class="p-3 sortable w-36" onclick="handleHeaderSort('suport_fizic')">Suport fizic ${getSortIndicator("suport_fizic")}</th>
+                <th class="p-3 sortable w-28" onclick="handleHeaderSort('an')">Anul apariției ${getSortIndicator("an")}</th>
+                <th class="p-3 text-center w-28">Vezi detalii</th>
+                ${actionsHtml}
+            `;
+        },
 
-window.resetCartiFiltersObject = function() {
-    activeFilters = { suport: "Toate", gen: "Toate", an: "Toate", text1: "", text2: "" };
-};
+        renderRow(item, originalIndex, admin) {
+            const actionTd = admin ? `
+                <td class="p-3 text-center whitespace-nowrap">
+                    <button onclick="openModal('edit', ${originalIndex})" class="p-1.5 text-blue-400 hover:text-blue-300 hover:bg-gray-700 rounded-lg transition cursor-pointer" title="Modifică">
+                        <i class="fa-solid fa-pen-to-square"></i>
+                    </button>
+                </td>
+            ` : "";
 
-window.buildCartiTableHeaderUI = function() {
-    const headerRow = document.getElementById('table-header-row');
-    headerRow.innerHTML = `
-        <th class="p-3 sortable" onclick="handleHeaderSort('autor')">Autor ${getSortIndicator('autor')}</th>
-        <th class="p-3 sortable" onclick="handleHeaderSort('titlu')">Titlul ${getSortIndicator('titlu')}</th>
-        <th class="p-3 sortable w-28" onclick="handleHeaderSort('an')">Anul apariției ${getSortIndicator('an')}</th>
-        <th class="p-3 text-center w-32">Vezi detalii</th>
-    `;
-};
+            return `
+                <td class="p-3 font-semibold text-white">
+                    <button type="button" onclick="showDetails(${originalIndex})" class="text-left hover:text-blue-400 transition cursor-pointer">
+                        ${escapeHtml(item.autor || "-")}
+                    </button>
+                </td>
+                <td class="p-3 text-gray-300 font-medium">${escapeHtml(item.titlu || "-")}</td>
+                <td class="p-3 text-xs text-gray-400">${escapeHtml(item.gen_tematic || "-")}</td>
+                <td class="p-3 text-xs text-gray-300">${escapeHtml(item.suport_fizic || "-")}</td>
+                <td class="p-3 text-xs text-gray-400 font-mono">${escapeHtml(item.an || "-")}</td>
+                <td class="p-3 text-center whitespace-nowrap">
+                    <button type="button" onclick="showDetails(${originalIndex})" class="px-3 py-1 bg-slate-700 hover:bg-slate-600 border border-slate-600 text-white text-xs font-bold rounded-lg transition cursor-pointer">
+                        <i class="fa-solid fa-eye mr-1"></i> Vezi
+                    </button>
+                </td>
+                ${actionTd}
+            `;
+        },
 
-window.renderCartiTable = function() {
-    const tbody = document.getElementById('data-tbody');
-    tbody.innerHTML = '';
+        generateFormFieldsHTML(container) {
+            const genDatalistOptions = getCartiGenresList()
+                .map(g => `<option value="${escapeHtml(g)}"></option>`)
+                .join("");
 
-    let list = [...(database.carti || [])];
+            container.innerHTML = `
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Cod Element *</label>
+                        <input type="text" id="form-cod" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div class="flex flex-col sm:col-span-2">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Autor *</label>
+                        <input type="text" id="form-autor" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                    </div>
+                </div>
+                <div class="flex flex-col">
+                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Titlul *</label>
+                    <input type="text" id="form-titlu" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Anul apariției</label>
+                        <input type="text" id="form-an" maxlength="15" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Editura</label>
+                        <input type="text" id="form-editura" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Ediția</label>
+                        <input type="text" id="form-editie" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Nr. pagini</label>
+                        <input type="number" min="1" step="1" id="form-nrpagini" placeholder="ex: 320" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
+                    </div>
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Suport fizic</label>
+                        <select id="form-suport" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                            ${buildSelectOptionsHTML(SUPORT_FIZIC_OPTIONS, SUPORT_FIZIC_OPTIONS[0], false)}
+                        </select>
+                    </div>
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Gen tematic</label>
+                        <input type="text" id="form-gentematic" list="carti-gen-list" placeholder="Alege sau scrie..." class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
+                        <datalist id="carti-gen-list">${genDatalistOptions}</datalist>
+                    </div>
+                </div>
+                <div class="flex flex-col">
+                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Observații</label>
+                    <input type="text" id="form-observatii" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                </div>
+                <div class="flex flex-col">
+                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Link copertă</label>
+                    <input type="url" id="form-url-img" oninput="updateImagePreview(this.value)" placeholder="https://... sau încarcă poză din dreapta" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500">
+                </div>
+            `;
+        },
 
-    let filteredList = list.filter((item) => {
-        if (activeFilters.suport && activeFilters.suport !== "Toate" && item.suport_fizic !== activeFilters.suport) return false;
-        if (activeFilters.gen && activeFilters.gen !== "Toate" && item.gen_tematic !== activeFilters.gen) return false;
-        if (activeFilters.an && activeFilters.an !== "Toate" && item.an !== activeFilters.an) return false;
-        if (activeFilters.text1 && (!item.autor || !item.autor.toLowerCase().includes(activeFilters.text1))) return false;
-        if (activeFilters.text2 && (!item.titlu || !item.titlu.toLowerCase().includes(activeFilters.text2))) return false;
-        return true;
-    });
+        fillFormValues(item) {
+            document.getElementById("form-cod").value = item.cod || "";
+            document.getElementById("form-autor").value = item.autor || "";
+            document.getElementById("form-titlu").value = item.titlu || "";
+            document.getElementById("form-an").value = item.an || "";
+            document.getElementById("form-editura").value = item.editura || "";
+            document.getElementById("form-editie").value = item.editie || "";
+            document.getElementById("form-nrpagini").value = item.nr_pagini || "";
+            document.getElementById("form-suport").value = item.suport_fizic || SUPORT_FIZIC_OPTIONS[0];
+            document.getElementById("form-gentematic").value = item.gen_tematic || "";
+            document.getElementById("form-observatii").value = item.observatii || "";
+            document.getElementById("form-url-img").value = item.url_img || "";
+            updateImagePreview(item.url_img || "");
+        },
 
-    filteredList.sort((a, b) => {
-        let valA = a[currentSortKey] ? a[currentSortKey].toString().trim() : "";
-        let valB = b[currentSortKey] ? b[currentSortKey].toString().trim() : "";
-        return currentSortOrder === 'asc'
-            ? valA.localeCompare(valB, 'ro', { sensitivity: 'base' })
-            : valB.localeCompare(valA, 'ro', { sensitivity: 'base' });
-    });
-
-    filteredList.forEach((item) => {
-        const originalIndex = database.carti.findIndex(x => x.cod === item.cod);
-        const tr = document.createElement('tr');
-        tr.className = "hover:bg-gray-750/40 transition border-b border-gray-700/40 align-middle";
-
-        tr.innerHTML = `
-            <td class="p-3 font-semibold text-white">${item.autor || '-'}</td>
-            <td class="p-3 text-gray-300 font-medium">${item.titlu || '-'}</td>
-            <td class="p-3 text-xs text-gray-400">${item.an || '-'}</td>
-            <td class="p-3 text-center">
-                <button onclick="showDetails(${originalIndex})" class="px-3 py-1 bg-slate-700 hover:bg-slate-600 border border-slate-600 text-white text-xs font-bold rounded-lg transition cursor-pointer">
-                    <i class="fa-solid fa-eye mr-1"></i> Vezi detalii
-                </button>
-            </td>
-        `;
-        tbody.appendChild(tr);
-    });
-
-    document.getElementById('item-count').textContent = `${filteredList.length} elemente identificate`;
-};
-
-window.generateCartiFormFieldsHTML = function() {
-    const container = document.getElementById('dynamic-form-fields');
-
-    let suportOptions = "";
-    SUPORT_FIZIC_OPTIONS.forEach(s => { suportOptions += `<option value="${s}">${s}</option>`; });
-
-    let genOptions = "";
-    GEN_TEMATIC_OPTIONS.forEach(g => { genOptions += `<option value="${g}">${g}</option>`; });
-
-    container.innerHTML = `
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Autor *</label><input type="text" id="form-autor" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Titlul *</label><input type="text" id="form-titlu" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Anul apariției</label><input type="text" id="form-an" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Editura</label><input type="text" id="form-editura" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Ediția</label><input type="text" id="form-editie" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-        </div>
-        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Nr. pagini</label><input type="text" id="form-nrpagini" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Suport fizic</label><select id="form-suport" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">${suportOptions}</select></div>
-            <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Gen tematic</label><select id="form-gentematic" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">${genOptions}</select></div>
-        </div>
-        <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Observații</label><input type="text" id="form-observatii" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-        <div class="flex flex-col"><label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Link copertă</label><input type="url" id="form-url-img" oninput="updateImagePreview(this.value)" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500"></div>
-    `;
-};
-
-window.fillCartiFormValues = function(index) {
-    const item = database.carti[index];
-    document.getElementById('form-autor').value = item.autor || '';
-    document.getElementById('form-titlu').value = item.titlu || '';
-    document.getElementById('form-an').value = item.an || '';
-    document.getElementById('form-editura').value = item.editura || '';
-    document.getElementById('form-editie').value = item.editie || '';
-    document.getElementById('form-nrpagini').value = item.nr_pagini || '';
-    document.getElementById('form-suport').value = item.suport_fizic || SUPORT_FIZIC_OPTIONS[0];
-    document.getElementById('form-gentematic').value = item.gen_tematic || GEN_TEMATIC_OPTIONS[0];
-    document.getElementById('form-observatii').value = item.observatii || '';
-    document.getElementById('form-url-img').value = item.url_img || '';
-    if (item.url_img) updateImagePreview(item.url_img);
-};
-
-window.saveCartiElement = function(event) {
-    const idxStr = document.getElementById('form-edit-index').value;
-
-    const autor = document.getElementById('form-autor').value.trim();
-    const titlu = document.getElementById('form-titlu').value.trim();
-    const an = document.getElementById('form-an').value.trim() || "-";
-    const editura = document.getElementById('form-editura').value.trim();
-    const editie = document.getElementById('form-editie').value.trim();
-    const nr_pagini = document.getElementById('form-nrpagini').value.trim();
-    const suport_fizic = document.getElementById('form-suport').value;
-    const gen_tematic = document.getElementById('form-gentematic').value;
-    const observatii = document.getElementById('form-observatii').value.trim();
-    const url_img = document.getElementById('form-url-img').value.trim();
-
-    let item = { autor, titlu, an, editura, editie, nr_pagini, suport_fizic, gen_tematic, observatii, url_img };
-
-    if (idxStr === "") {
-        let maxNum = 0;
-        database.carti.forEach(c => {
-            if (c.cod && c.cod.startsWith("C26-")) {
-                const numPart = parseInt(c.cod.replace("C26-", ""));
-                if (!isNaN(numPart) && numPart > maxNum) maxNum = numPart;
+        collectFormData(cod) {
+            const autor = document.getElementById("form-autor").value.trim();
+            const titlu = document.getElementById("form-titlu").value.trim();
+            if (!autor || !titlu) {
+                return { error: "Câmpurile Autor și Titlul sunt obligatorii!" };
             }
-        });
-        item.cod = "C26-" + String(maxNum + 1).padStart(3, '0');
-        database.carti.push(item);
-    } else {
-        const idx = parseInt(idxStr);
-        item.cod = database.carti[idx].cod;
-        database.carti[idx] = item;
-    }
 
-    saveDatabase();
-    buildFiltersUI();
-    closeModal();
-    closeDetailsModal();
-    renderTable();
-};
+            const rawImg = cleanTextOrNull(document.getElementById("form-url-img").value);
+            if (rawImg && !safeExternalUrl(rawImg)) {
+                return { error: "Link copertă trebuie să înceapă cu http:// sau https:// (sau să fie lăsat gol)." };
+            }
 
-window.processCartiExcelPaste = function() {
-    const txt = document.getElementById('excel-paste-area').value.trim();
-    if (!txt) {
-        alert("Caseta este goală!");
-        return;
-    }
+            const rawPagini = document.getElementById("form-nrpagini").value.trim();
+            let nrPagini = null;
+            if (rawPagini !== "" && rawPagini !== "-") {
+                nrPagini = cleanPositiveIntOrNull(rawPagini);
+                if (!nrPagini) {
+                    return { error: "Numărul de pagini trebuie să fie un număr întreg pozitiv (sau lăsat gol)." };
+                }
+            }
 
-    const linii = txt.split('\n');
-    let elementeAdaugate = 0;
+            return {
+                item: {
+                    cod,
+                    autor,
+                    titlu,
+                    an: cleanYearOrNull(document.getElementById("form-an").value),
+                    editura: cleanTextOrNull(document.getElementById("form-editura").value),
+                    editie: cleanTextOrNull(document.getElementById("form-editie").value),
+                    nr_pagini: nrPagini,
+                    suport_fizic: document.getElementById("form-suport").value,
+                    gen_tematic: cleanTextOrNull(document.getElementById("form-gentematic").value),
+                    observatii: cleanTextOrNull(document.getElementById("form-observatii").value),
+                    url_img: rawImg
+                }
+            };
+        },
 
-    let maxNum = 0;
-    database.carti.forEach(c => {
-        if (c.cod && c.cod.startsWith("C26-")) {
-            const numPart = parseInt(c.cod.replace("C26-", ""));
-            if (!isNaN(numPart) && numPart > maxNum) maxNum = numPart;
+        excelHintHTML: `Structură coloane Excel (separate prin Tab): <span class="font-mono text-blue-300">Autor — Titlul — Anul apariției — Editura — Ediția — Nr. pagini — Suport fizic — Gen tematic — Observații — Link copertă</span>`,
+        excelPlaceholder: "Lipește rândurile copiate din Excel aici (Autor [Tab] Titlul [Tab] An [Tab] Editura...)...",
+
+        parseExcelRows(lines, existingList) {
+            let maxNum = 0;
+            (existingList || []).forEach(c => {
+                if (c.cod && c.cod.startsWith("C26-")) {
+                    const num = parseInt(c.cod.slice(4), 10);
+                    if (!isNaN(num) && num > maxNum) maxNum = num;
+                }
+            });
+
+            const items = [];
+            let skipped = 0;
+
+            lines.forEach(line => {
+                if (!line.trim()) return;
+                const col = line.split("\t");
+                const autor = col[0] ? col[0].trim() : "";
+                const titlu = col[1] ? col[1].trim() : "";
+                if (!autor || !titlu) {
+                    skipped++;
+                    return;
+                }
+
+                maxNum++;
+                items.push({
+                    cod: "C26-" + String(maxNum).padStart(3, "0"),
+                    autor,
+                    titlu,
+                    an: cleanYearOrNull(col[2]),
+                    editura: cleanTextOrNull(col[3]),
+                    editie: cleanTextOrNull(col[4]),
+                    nr_pagini: cleanPositiveIntOrNull(col[5]),
+                    suport_fizic: matchOption(col[6], SUPORT_FIZIC_OPTIONS, SUPORT_FIZIC_OPTIONS[0]),
+                    gen_tematic: cleanTextOrNull(col[7]),
+                    observatii: cleanTextOrNull(col[8]),
+                    url_img: safeExternalUrl(col[9])
+                });
+            });
+
+            return { items, skipped };
+        },
+
+        renderDetailsHTML(item) {
+            return `
+                <div class="flex flex-wrap items-center gap-2 mb-2">
+                    <span class="font-mono text-xs bg-gray-900 text-blue-400 px-2.5 py-0.5 rounded border border-gray-700 font-bold">${escapeHtml(item.cod)}</span>
+                    <span class="text-xs bg-blue-900/60 text-blue-300 px-2.5 py-0.5 rounded border border-blue-800 font-semibold">${escapeHtml(item.suport_fizic || "Tipărite pe hârtie")}</span>
+                    ${item.gen_tematic ? `<span class="text-xs bg-gray-700 text-gray-200 px-2.5 py-0.5 rounded font-semibold">${escapeHtml(item.gen_tematic)}</span>` : ""}
+                    ${item.an ? `<span class="text-xs bg-gray-900 text-gray-300 px-2.5 py-0.5 rounded border border-gray-700 font-mono">${escapeHtml(item.an)}</span>` : ""}
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-gray-900/50 p-4 rounded-xl border border-gray-700/60">
+                    <div><span class="text-[11px] uppercase text-gray-400 font-bold block">Autor</span><span class="text-white font-semibold">${escapeHtml(item.autor || "-")}</span></div>
+                    <div><span class="text-[11px] uppercase text-gray-400 font-bold block">Editura</span><span class="text-gray-200">${escapeHtml(item.editura || "-")}</span></div>
+                    <div><span class="text-[11px] uppercase text-gray-400 font-bold block">Ediția</span><span class="text-gray-200">${escapeHtml(item.editie || "-")}</span></div>
+                    <div><span class="text-[11px] uppercase text-gray-400 font-bold block">Nr. pagini</span><span class="text-gray-200 font-mono">${item.nr_pagini ? escapeHtml(item.nr_pagini) : "-"}</span></div>
+                    <div class="sm:col-span-2"><span class="text-[11px] uppercase text-gray-400 font-bold block">Observații</span><span class="text-gray-200 italic">${escapeHtml(item.observatii || "-")}</span></div>
+                </div>
+            `;
         }
-    });
-
-    linii.forEach(linie => {
-        if (!linie.trim()) return;
-        const col = linie.split('\t');
-
-        let autor = col[0] ? col[0].trim() : "";
-        let titlu = col[1] ? col[1].trim() : "";
-        if (!autor || !titlu) return;
-
-        maxNum++;
-        let newElement = {
-            cod: "C26-" + String(maxNum).padStart(3, '0'),
-            autor: autor,
-            titlu: titlu,
-            an: col[2] ? col[2].trim() : "-",
-            editura: col[3] ? col[3].trim() : "",
-            editie: col[4] ? col[4].trim() : "",
-            nr_pagini: col[5] ? col[5].trim() : "",
-            suport_fizic: col[6] ? col[6].trim() : "Tipărite pe hârtie",
-            gen_tematic: col[7] ? col[7].trim() : "-",
-            observatii: col[8] ? col[8].trim() : "",
-            url_img: col[9] ? col[9].trim() : ""
-        };
-
-        database.carti.push(newElement);
-        elementeAdaugate++;
-    });
-
-    if (elementeAdaugate > 0) {
-        saveDatabase();
-        buildFiltersUI();
-        renderTable();
-        closeModal();
-        alert(`Succes! S-au importat corect ${elementeAdaugate} înregistrări de cărți.`);
-    } else {
-        alert("Formatul rândurilor nu corespunde structurii cerute.");
-    }
-};
+    };
+})();
