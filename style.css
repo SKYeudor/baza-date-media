@@ -1,4 +1,7 @@
 /* Stiluri personalizate pentru MedRaf (Media-Raftul Personal) */
+.hidden {
+    display: none !important;
+}
 .imdb-btn-active { 
     background-color: #f5c518; 
     color: #000000; 

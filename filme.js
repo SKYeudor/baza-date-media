@@ -131,8 +131,8 @@
 
             const badgesHTML = `
                 <span class="text-[10px] bg-gray-800 text-gray-200 px-2 py-0.5 rounded font-semibold">${escapeHtml(item.tip || "Film")}</span>
-                <span class="text-[10px] px-2 py-0.5 rounded border font-semibold ${statusTone}">${escapeHtml(item.status || "-")}</span>
                 ${item.an ? `<span class="text-[10px] bg-gray-800 text-gray-300 px-2 py-0.5 rounded font-mono">${escapeHtml(item.an)}</span>` : ""}
+                <span class="text-[10px] px-2 py-0.5 rounded border font-semibold ${statusTone}">${escapeHtml(item.status || "-")}</span>
             `;
 
             const metaHTML = `
@@ -161,24 +161,19 @@
 
         generateFormFieldsHTML(container) {
             container.innerHTML = `
+                <input type="hidden" id="form-cod">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div class="flex flex-col">
-                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Cod Element *</label>
-                        <input type="text" id="form-cod" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tip</label>
+                        <select id="form-tip" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                            ${buildSelectOptionsHTML(TIP_OPTIONS, "Film", false)}
+                        </select>
                     </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div class="flex flex-col">
-                            <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Tip</label>
-                            <select id="form-tip" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                                ${buildSelectOptionsHTML(TIP_OPTIONS, "Film", false)}
-                            </select>
-                        </div>
-                        <div class="flex flex-col">
-                            <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Status *</label>
-                            <select id="form-status" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                                ${buildSelectOptionsHTML(STATUS_OPTIONS, "Vizionat", false)}
-                            </select>
-                        </div>
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Status *</label>
+                        <select id="form-status" class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                            ${buildSelectOptionsHTML(STATUS_OPTIONS, "Vizionat", false)}
+                        </select>
                     </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -332,10 +327,9 @@
 
             return `
                 <div class="flex flex-wrap items-center gap-2 mb-2">
-                    <span class="font-mono text-xs bg-gray-900 text-blue-400 px-2.5 py-0.5 rounded border border-gray-700 font-bold">${escapeHtml(item.cod)}</span>
                     <span class="text-xs bg-gray-700 text-gray-200 px-2.5 py-0.5 rounded font-semibold">${escapeHtml(item.tip || "Film")}</span>
-                    <span class="text-xs px-2.5 py-0.5 rounded border font-semibold ${statusTone}">${escapeHtml(item.status || "-")}</span>
                     ${item.an ? `<span class="text-xs bg-gray-900 text-gray-300 px-2.5 py-0.5 rounded border border-gray-700 font-mono">${escapeHtml(item.an)}</span>` : ""}
+                    <span class="text-xs px-2.5 py-0.5 rounded border font-semibold ${statusTone}">${escapeHtml(item.status || "-")}</span>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-gray-900/50 p-4 rounded-xl border border-gray-700/60">
                     <div><span class="text-[11px] uppercase text-gray-400 font-bold block">Gen</span><span class="text-gray-200">${escapeHtml(item.gen || "-")}</span></div>

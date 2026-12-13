@@ -304,7 +304,7 @@ function buildMediaCardHTML({ originalIndex, admin, isSquare, imgUrl, title, sub
             <div class="flex gap-4 items-start">
                 <button type="button" onclick="showDetails(${originalIndex})" class="${frameClass} shrink-0 bg-gray-900 border border-gray-700 rounded-xl overflow-hidden flex items-center justify-center relative cursor-pointer group" title="Vezi detalii">
                     <i class="card-img-placeholder fa-regular fa-image text-2xl text-gray-600 group-hover:text-blue-400 transition"></i>
-                    <img class="card-img hidden w-full h-full object-cover" data-img-url="${escapeHtml(imgUrl || "")}" src="" alt="${escapeHtml(title)}">
+                    <img class="card-img hidden absolute inset-0 w-full h-full object-cover" data-img-url="${escapeHtml(imgUrl || "")}" src="" alt="${escapeHtml(title)}">
                 </button>
                 <div class="flex-1 min-w-0 space-y-1.5">
                     <button type="button" onclick="showDetails(${originalIndex})" class="text-left text-sm sm:text-base font-bold text-white hover:text-blue-400 transition leading-snug line-clamp-2 cursor-pointer">
@@ -723,9 +723,12 @@ async function saveElement(event) {
     if (!handler) return;
 
     const idxStr = document.getElementById("form-edit-index").value;
-    const cod = (document.getElementById("form-cod")?.value || "").trim();
+    let cod = (document.getElementById("form-cod")?.value || "").trim();
+    if (!cod && idxStr === "") {
+        cod = generateNextCode(database[currentCategory], handler.codePrefix);
+    }
     if (!cod) {
-        alert("Codul elementului este obligatoriu!");
+        alert("Nu s-a putut genera codul elementului.");
         return;
     }
 

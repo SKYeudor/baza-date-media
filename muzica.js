@@ -123,8 +123,6 @@
                 ${item.tip_inregistrare ? `<p class="truncate"><span class="text-gray-500">Înregistrare:</span> ${escapeHtml(item.tip_inregistrare)}</p>` : ""}
             `;
 
-            const footerHTML = `<span class="font-mono text-[10px] text-blue-400 font-bold">${escapeHtml(item.cod || "")}</span>`;
-
             return buildMediaCardHTML({
                 originalIndex,
                 admin,
@@ -133,26 +131,22 @@
                 title: item.titlu,
                 subtitle: item.autor || "",
                 badgesHTML,
-                metaHTML,
-                footerHTML
+                metaHTML
             });
         },
 
         generateFormFieldsHTML(container) {
             container.innerHTML = `
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <input type="hidden" id="form-cod">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div class="flex flex-col">
-                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Cod Element *</label>
-                        <input type="text" id="form-cod" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
-                    </div>
-                    <div class="flex flex-col sm:col-span-2">
                         <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Artist / Grup *</label>
                         <input type="text" id="form-autor" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
                     </div>
-                </div>
-                <div class="flex flex-col">
-                    <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Titlul *</label>
-                    <input type="text" id="form-titlu" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                    <div class="flex flex-col">
+                        <label class="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">Titlul *</label>
+                        <input type="text" id="form-titlu" required class="w-full px-3 py-1.5 bg-gray-700 border border-gray-600 rounded-lg text-sm text-white focus:outline-none focus:border-blue-500">
+                    </div>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div class="flex flex-col">
@@ -313,7 +307,6 @@
 
             return `
                 <div class="flex flex-wrap items-center gap-2 mb-2">
-                    <span class="font-mono text-xs bg-gray-900 text-blue-400 px-2.5 py-0.5 rounded border border-gray-700 font-bold">${escapeHtml(item.cod)}</span>
                     <span class="text-xs bg-blue-900/60 text-blue-300 px-2.5 py-0.5 rounded border border-blue-800 font-semibold">${escapeHtml(item.forma_editare || "Album")}</span>
                     <span class="text-xs bg-gray-700 text-gray-200 px-2.5 py-0.5 rounded font-semibold">${escapeHtml(item.tip_suport || "CD")}</span>
                     <span class="text-xs bg-gray-700 text-gray-200 px-2.5 py-0.5 rounded font-semibold">${escapeHtml(item.tip_inregistrare || "Studio")}</span>
