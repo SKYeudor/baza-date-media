@@ -1,5 +1,5 @@
 (function () {
-    const TIP_OPTIONS = ["Film", "Serial"];
+    const TIP_OPTIONS = ["Film", "Serial", "Mini-serie"];
     const STATUS_OPTIONS = ["Vizionat", "De vizionat", "In asteptare"];
 
     function renderLinkButton(url, iconClass, label) {
